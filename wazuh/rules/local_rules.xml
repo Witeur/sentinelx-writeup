@@ -1,0 +1,104 @@
+<group name="sentinel,supportdesk,">
+
+  <!-- Base rule: recognizes a SupportDesk application log -->
+  <rule id="100000" level="2">
+    <if_sid>86600</if_sid>
+    <field name="event_type" type="pcre2">(auth_failure|auth_success|not_found|request|access_denied|server_error|validation_error)</field>
+    <description>SupportDesk application log</description>
+  </rule>
+
+  <!-- Authentication -->
+
+  <!-- A single isolated login failure -->
+  <rule id="100010" level="3">
+    <if_sid>100000</if_sid>
+    <field name="event_type">auth_failure</field>
+    <description>SupportDesk: login failure from $(source_ip)</description>
+    <group>authentication_failed,</group>
+  </rule>
+
+
+  <!-- Brute force: 5 failures in 60s from the same IP -->
+  <rule id="100011" level="10" frequency="5" timeframe="60">
+    <if_matched_sid>100010</if_matched_sid>
+    <same_field>source_ip</same_field>
+    <description>SupportDesk: probable brute force from $(source_ip)</description>
+    <mitre><id>T1110</id></mitre>
+    <group>authentication_failures,</group>
+  </rule>
+
+  <!-- Attack tools (only those that are neither brute force nor scan:
+       brute force -> 100011, scan -> 100201, by behavior) -->
+  <rule id="100012" level="12">
+    <if_sid>100000</if_sid>
+    <field name="user_agent" type="pcre2">(?i)(sqlmap|nikto|nmap)</field>
+    <description>SupportDesk: attack tool detected ($(user_agent)) from $(source_ip)</description>
+    <mitre><id>T1595</id></mitre>
+  </rule>
+
+  <!-- Scan / reconnaissance -->
+
+  <!-- A page not found (404) -->
+  <rule id="100200" level="3">
+    <if_sid>100000</if_sid>
+    <field name="event_type">not_found</field>
+    <description>SupportDesk: page not found $(endpoint) from $(source_ip)</description>
+  </rule>
+
+  <!-- Scan: 15 pages not found in 20s from the same IP -->
+  <rule id="100201" level="8" frequency="15" timeframe="20">
+    <if_matched_sid>100200</if_matched_sid>
+    <same_field>source_ip</same_field>
+    <description>SupportDesk: probable directory scan from $(source_ip)</description>
+    <mitre><id>T1595</id></mitre>
+    <group>recon,</group>
+  </rule>
+
+  <!-- Web attacks -->
+
+  <!-- SQL injection in the query (GET) -->
+  <rule id="100100" level="12">
+    <if_sid>100000</if_sid>
+    <field name="query" type="pcre2">(?i)(union\s+select|'\s*or\s*'?1'?\s*=\s*'?1|order\s+by\s+\d|--\s|;\s*drop\s+table|sleep\()</field>
+    <description>SupportDesk: SQL injection (query) on $(endpoint) from $(source_ip)</description>
+    <mitre><id>T1190</id></mitre>
+    <group>attack,sql_injection,</group>
+  </rule>
+
+  <!-- SQL injection in the body (POST) -->
+  <rule id="100101" level="12">
+    <if_sid>100000</if_sid>
+    <field name="body" type="pcre2">(?i)(union\s+select|'\s*or\s*'?1'?\s*=\s*'?1|order\s+by\s+\d|--\s|;\s*drop\s+table|sleep\()</field>
+    <description>SupportDesk: SQL injection (body) on $(endpoint) from $(source_ip)</description>
+    <mitre><id>T1190</id></mitre>
+    <group>attack,sql_injection,</group>
+  </rule>
+
+  <!-- Path traversal / LFI: ../ or encoded variants in the query -->
+  <rule id="100102" level="12">
+    <if_sid>100000</if_sid>
+    <field name="query" type="pcre2">(?i)(\.\./|\.\.\\|%2e%2e|/etc/passwd)</field>
+    <description>SupportDesk: path traversal attempt on $(endpoint) from $(source_ip)</description>
+    <mitre><id>T1190</id></mitre>
+    <group>attack,path_traversal,</group>
+  </rule>
+
+  <!-- IDOR / unauthorized access -->
+
+  <!-- Access to a ticket export -->
+  <rule id="100103" level="3">
+    <if_sid>100000</if_sid>
+    <field name="endpoint" type="pcre2">^/tickets/\d+/export$</field>
+    <description>SupportDesk: ticket export $(endpoint) by $(dstuser) from $(source_ip)</description>
+  </rule>
+
+  <!-- IDOR: 10 ticket exports in 20s from the same IP (enumeration) -->
+  <rule id="100104" level="10" frequency="10" timeframe="20">
+    <if_matched_sid>100103</if_matched_sid>
+    <same_field>source_ip</same_field>
+    <description>SupportDesk: probable IDOR enumeration (mass exports) from $(source_ip)</description>
+    <mitre><id>T1213</id></mitre>
+    <group>attack,idor,</group>
+  </rule>
+
+</group>
